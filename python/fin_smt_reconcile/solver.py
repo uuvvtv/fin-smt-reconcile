@@ -1,6 +1,9 @@
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Sequence
 import z3
+
+from fin_smt_reconcile.parser import parse_grid_matrix
 
 
 @dataclass
@@ -87,4 +90,25 @@ class MatrixReconciler:
             is_consistent=(len(anomalies) == 0),
             anomalies=anomalies,
             repaired_matrix=repaired,
+        )
+
+    def reconcile_raw_grid(
+        self,
+        grid: Sequence[Sequence[str]],
+        *,
+        label_cols: int = 1,
+        row_total_col: int = -1,
+        col_total_row: int = -1,
+        empty_as_zero: bool = True,
+    ) -> ReconciliationReport:
+        """Parse string cells (including bracketed negatives) and run SMT reconciliation."""
+        matrix = parse_grid_matrix(
+            grid,
+            label_cols=label_cols,
+            empty_as_zero=empty_as_zero,
+        )
+        return self.reconcile_cross_footing(
+            matrix,
+            row_total_col=row_total_col,
+            col_total_row=col_total_row,
         )
