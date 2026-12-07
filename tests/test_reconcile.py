@@ -1,5 +1,12 @@
 from decimal import Decimal
-from fin_smt_reconcile import MatrixReconciler, SpatialTableIndex, TextSpan
+import pytest
+from fin_smt_reconcile import (
+    MatrixReconciler,
+    SpatialTableIndex,
+    TextSpan,
+    parse_accounting_decimal,
+    parse_grid_matrix,
+)
 
 
 def test_cross_page_stitching_and_smt_repair():
@@ -39,3 +46,53 @@ def test_cross_page_stitching_and_smt_repair():
     assert report.anomalies[0].col == 0
     assert report.anomalies[0].observed == Decimal("88.00")
     assert report.anomalies[0].repaired == Decimal("80.00")
+
+
+def test_accounting_bracketed_negatives_and_commas():
+    assert parse_accounting_decimal("(1,234.50)") == Decimal("-1234.50")
+    assert parse_accounting_decimal("$(50.00)") == Decimal("-50.00")
+    assert parse_accounting_decimal("($1,000.25)") == Decimal("-1000.25")
+    assert parse_accounting_decimal("—") == Decimal("0.00")
+    assert parse_accounting_decimal("") == Decimal("0.00")
+
+    with pytest.raises(ValueError):
+        parse_accounting_decimal("(-50.00)")
+
+    grid = [
+        ["Gross Revenue", "1,200.00", "300.00", "1,500.00"],
+        ["Adjustments", "(150.00)", "(50.00)", "(200.00)"],
+        ["Net Total", "1,050.00", "250.00", "1,300.00"],
+    ]
+    parsed = parse_grid_matrix(grid, label_cols=1)
+    assert parsed == [
+        [Decimal("1200.00"), Decimal("300.00"), Decimal("1500.00")],
+        [Decimal("-150.00"), Decimal("-50.00"), Decimal("-200.00")],
+        [Decimal("1050.00"), Decimal("250.00"), Decimal("1300.00")],
+    ]
+
+
+def test_raw_grid_reconciliation_with_bracketed_negatives():
+    spans = [
+        TextSpan(0, 40.0, 100.0, 140.0, 112.0, "Operating Inflow"),
+        TextSpan(0, 220.0, 100.0, 280.0, 112.0, "1,200.00"),
+        TextSpan(0, 320.0, 100.0, 370.0, 112.0, "300.00"),
+        TextSpan(0, 420.0, 100.0, 480.0, 112.0, "1,500.00"),
+        TextSpan(0, 40.0, 130.0, 140.0, 142.0, "Rebates"),
+        TextSpan(0, 220.0, 130.0, 280.0, 142.0, "(158.00)"),  # OCR drift: true value is (150.00)
+        TextSpan(0, 320.0, 130.0, 370.0, 142.0, "(50.00)"),
+        TextSpan(0, 420.0, 130.0, 480.0, 142.0, "(200.00)"),
+        TextSpan(1, 40.0, 80.0, 130.0, 92.0, "Net Total"),
+        TextSpan(1, 220.0, 80.0, 280.0, 92.0, "1,050.00"),
+        TextSpan(1, 320.0, 80.0, 370.0, 92.0, "250.00"),
+        TextSpan(1, 420.0, 80.0, 480.0, 92.0, "1,300.00"),
+    ]
+    index = SpatialTableIndex(spans, page_stride=842.0)
+    grid = index.reconstruct_grid(y_tol=4.0, x_col_tol=15.0)
+    report = MatrixReconciler(tolerance="0.01").reconcile_raw_grid(grid)
+
+    assert not report.is_consistent
+    assert len(report.anomalies) == 1
+    assert report.anomalies[0].row == 1
+    assert report.anomalies[0].col == 0
+    assert report.anomalies[0].observed == Decimal("-158.00")
+    assert report.anomalies[0].repaired == Decimal("-150.00")
