@@ -120,10 +120,11 @@ impl SpatialTableIndex {
             rows.push(current_row);
         }
 
-        // 4. Align cells to nearest column anchor
+        // 4. Align cells to nearest column anchor (preserve left-to-right token order within each band)
         let num_cols = col_anchors.len();
         rows.into_iter()
-            .map(|row| {
+            .map(|mut row| {
+                row.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
                 let mut grid_row = vec![String::new(); num_cols];
                 for (vx, text) in row {
                     let mut best_col = 0;
@@ -153,4 +154,21 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<TextSpan>()?;
     m.add_class::<SpatialTableIndex>()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_row_band_preserves_left_to_right_order_with_y_jitter() {
+        let spans = vec![
+            TextSpan::new(0, 74.0, 100.0, 104.0, 112.0, "Assets".to_string()),
+            TextSpan::new(0, 40.0, 101.5, 70.0, 113.5, "Total".to_string()),
+            TextSpan::new(0, 220.0, 100.5, 280.0, 112.5, "500.00".to_string()),
+        ];
+        let idx = SpatialTableIndex::new(spans, 842.0);
+        let grid = idx.reconstruct_grid(4.5, 40.0);
+        assert_eq!(grid, vec![vec!["Total Assets".to_string(), "500.00".to_string()]]);
+    }
 }
