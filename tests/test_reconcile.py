@@ -54,6 +54,8 @@ def test_accounting_bracketed_negatives_and_commas():
     assert parse_accounting_decimal("($1,000.25)") == Decimal("-1000.25")
     assert parse_accounting_decimal("—") == Decimal("0.00")
     assert parse_accounting_decimal("") == Decimal("0.00")
+    assert parse_accounting_decimal("\u200b1,\xa0234.50") == Decimal("1234.50")
+    assert parse_accounting_decimal("\u221242.10") == Decimal("-42.10")
 
     with pytest.raises(ValueError):
         parse_accounting_decimal("(-50.00)")
