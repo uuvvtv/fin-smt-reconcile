@@ -4,15 +4,26 @@ from typing import Sequence
 
 _CURRENCY_RE = re.compile(r"[$€£¥]")
 _DASH_ONLY_RE = re.compile(r"^[\-\u2013\u2014]+$")
+_INVISIBLE_SPACE_TRANS = str.maketrans({
+    "\u200b": "",
+    "\u200c": "",
+    "\u200d": "",
+    "\ufeff": "",
+    "\xa0": "",
+    "\u2009": "",
+    "\u2212": "-",
+})
 
 
 def parse_accounting_decimal(raw: str, *, empty_as_zero: bool = True) -> Decimal:
     """Parse an OCR/financial table cell string into a Decimal.
 
     Supports parenthesized negatives (e.g. "(1,234.50)" -> Decimal("-1234.50")),
-    thousands separators, common currency symbols, and accounting dash zeros.
+    thousands separators, common currency symbols, invisible OCR spacing, and dash zeros.
     """
-    cleaned = _CURRENCY_RE.sub("", raw).strip()
+    normalized = raw.translate(_INVISIBLE_SPACE_TRANS)
+    cleaned = _CURRENCY_RE.sub("", normalized).strip()
+    cleaned = re.sub(r",\s+", ",", cleaned)
     if not cleaned or _DASH_ONLY_RE.match(cleaned):
         if empty_as_zero:
             return Decimal("0.00")
