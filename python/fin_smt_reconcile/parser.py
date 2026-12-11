@@ -4,6 +4,10 @@ from typing import Sequence
 
 _CURRENCY_RE = re.compile(r"[$€£¥]")
 _DASH_ONLY_RE = re.compile(r"^[\-\u2013\u2014]+$")
+_CONTINUATION_RE = re.compile(
+    r"^\s*\(?\s*(?:continued(?:\s+from\s+previous\s+page)?|cont['\u2019]?d)\s*\)?\s*$",
+    re.IGNORECASE,
+)
 _INVISIBLE_SPACE_TRANS = str.maketrans({
     "\u200b": "",
     "\u200c": "",
@@ -64,3 +68,42 @@ def parse_grid_matrix(
         [parse_accounting_decimal(cell, empty_as_zero=empty_as_zero) for cell in row[label_cols:]]
         for row in grid
     ]
+
+
+def _norm_row_signature(row: Sequence[str]) -> tuple[str, ...]:
+    return tuple(" ".join(cell.split()).casefold() for cell in row)
+
+
+def clean_cross_page_grid(
+    grid: Sequence[Sequence[str]],
+    *,
+    header_rows: int = 1,
+) -> list[list[str]]:
+    """Remove blank spacer rows, continuation markers, and repeated page-break headers."""
+    if not grid:
+        return []
+    if header_rows < 0:
+        raise ValueError(f"header_rows must be non-negative, got {header_rows}")
+
+    cleaned: list[list[str]] = []
+    header_sigs: set[tuple[str, ...]] = set()
+
+    for idx, row in enumerate(grid):
+        cells = [cell.strip() for cell in row]
+        if not any(cells):
+            continue
+        non_empty = [c for c in cells if c]
+        if len(non_empty) == 1 and _CONTINUATION_RE.match(non_empty[0]):
+            continue
+
+        sig = _norm_row_signature(cells)
+        if idx < header_rows:
+            header_sigs.add(sig)
+            cleaned.append(cells)
+            continue
+
+        if sig in header_sigs:
+            continue
+        cleaned.append(cells)
+
+    return cleaned

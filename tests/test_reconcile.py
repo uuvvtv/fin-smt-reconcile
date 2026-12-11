@@ -4,6 +4,7 @@ from fin_smt_reconcile import (
     MatrixReconciler,
     SpatialTableIndex,
     TextSpan,
+    clean_cross_page_grid,
     parse_accounting_decimal,
     parse_grid_matrix,
 )
@@ -98,3 +99,22 @@ def test_raw_grid_reconciliation_with_bracketed_negatives():
     assert report.anomalies[0].col == 0
     assert report.anomalies[0].observed == Decimal("-158.00")
     assert report.anomalies[0].repaired == Decimal("-150.00")
+
+
+def test_clean_cross_page_grid_strips_repeated_headers_and_markers():
+    raw_grid = [
+        ["Line Item", "FY24", "FY25", "Total"],
+        ["Cash", "100.00", "50.00", "150.00"],
+        ["", "", "", ""],
+        ["(Continued from previous page)", "", "", ""],
+        ["Line  Item", "fy24", "FY25", "Total"],
+        ["Receivables", "40.00", "10.00", "50.00"],
+        ["Total", "140.00", "60.00", "200.00"],
+    ]
+    cleaned = clean_cross_page_grid(raw_grid, header_rows=1)
+    assert cleaned == [
+        ["Line Item", "FY24", "FY25", "Total"],
+        ["Cash", "100.00", "50.00", "150.00"],
+        ["Receivables", "40.00", "10.00", "50.00"],
+        ["Total", "140.00", "60.00", "200.00"],
+    ]
