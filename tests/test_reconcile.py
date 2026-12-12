@@ -118,3 +118,25 @@ def test_clean_cross_page_grid_strips_repeated_headers_and_markers():
         ["Receivables", "40.00", "10.00", "50.00"],
         ["Total", "140.00", "60.00", "200.00"],
     ]
+
+
+def test_confidence_weights_and_locked_cells_guide_repair():
+    matrix = [
+        [Decimal("88.00"), Decimal("20.00"), Decimal("100.00")],
+        [Decimal("80.00"), Decimal("30.00"), Decimal("110.00")],
+        [Decimal("160.00"), Decimal("50.00"), Decimal("210.00")],
+    ]
+    weights = [
+        [1, 10, 10],
+        [10, 10, 10],
+        [10, 10, 10],
+    ]
+    report = MatrixReconciler(tolerance="0.01").reconcile_cross_footing(
+        matrix,
+        confidence_weights=weights,
+        locked_cells={(0, 2), (2, 0), (2, 2)},
+    )
+    assert not report.is_consistent
+    assert len(report.anomalies) == 1
+    assert (report.anomalies[0].row, report.anomalies[0].col) == (0, 0)
+    assert report.anomalies[0].repaired == Decimal("80.00")

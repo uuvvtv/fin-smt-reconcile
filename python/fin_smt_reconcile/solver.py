@@ -35,11 +35,19 @@ class MatrixReconciler:
         matrix: list[list[Decimal]],
         row_total_col: int = -1,
         col_total_row: int = -1,
+        *,
+        confidence_weights: Sequence[Sequence[int]] | None = None,
+        locked_cells: set[tuple[int, int]] | None = None,
     ) -> ReconciliationReport:
         rows = len(matrix)
         cols = len(matrix[0])
         r_tot = row_total_col if row_total_col >= 0 else cols + row_total_col
         c_tot = col_total_row if col_total_row >= 0 else rows + col_total_row
+        locked = locked_cells or set()
+
+        if confidence_weights is not None:
+            if len(confidence_weights) != rows or any(len(r) != cols for r in confidence_weights):
+                raise ValueError("confidence_weights shape must match matrix dimensions")
 
         opt = z3.Optimize()
         vars_grid: list[list[z3.ArithRef]] = [
@@ -60,11 +68,15 @@ class MatrixReconciler:
             opt.add(lhs - rhs <= self.tolerance)
             opt.add(rhs - lhs <= self.tolerance)
 
-        # Soft observations: minimize count of perturbed cells
+        # Observations: hard-pin locked cells, otherwise minimize weighted perturbation
         for r in range(rows):
             for c in range(cols):
                 obs = z3.RealVal(str(matrix[r][c]))
-                opt.add_soft(vars_grid[r][c] == obs, weight=1)
+                if (r, c) in locked:
+                    opt.add(vars_grid[r][c] == obs)
+                else:
+                    weight = int(confidence_weights[r][c]) if confidence_weights is not None else 1
+                    opt.add_soft(vars_grid[r][c] == obs, weight=max(1, weight))
 
         if opt.check() != z3.sat:
             raise ValueError("Accounting invariants are structurally unsatisfiable")
@@ -100,6 +112,8 @@ class MatrixReconciler:
         row_total_col: int = -1,
         col_total_row: int = -1,
         empty_as_zero: bool = True,
+        confidence_weights: Sequence[Sequence[int]] | None = None,
+        locked_cells: set[tuple[int, int]] | None = None,
     ) -> ReconciliationReport:
         """Parse string cells (including bracketed negatives) and run SMT reconciliation."""
         matrix = parse_grid_matrix(
@@ -111,4 +125,6 @@ class MatrixReconciler:
             matrix,
             row_total_col=row_total_col,
             col_total_row=col_total_row,
+            confidence_weights=confidence_weights,
+            locked_cells=locked_cells,
         )
