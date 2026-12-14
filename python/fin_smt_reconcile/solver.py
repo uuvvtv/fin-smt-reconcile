@@ -27,8 +27,17 @@ class MatrixReconciler:
     a Z3 SMT optimization model to isolate and repair OCR / LLM extraction drift.
     """
 
-    def __init__(self, tolerance: str = "0.01") -> None:
+    def __init__(self, tolerance: str = "0.01", *, scale_with_lines: bool = False) -> None:
+        self._base_tolerance = Decimal(tolerance)
         self.tolerance = z3.RealVal(tolerance)
+        self.scale_with_lines = scale_with_lines
+
+    def _effective_tolerance(self, line_count: int) -> z3.RatNumRef:
+        if not self.scale_with_lines or line_count <= 1:
+            return self.tolerance
+        # Allow +/- 0.5x base tolerance per summand when reconciling rounded million-unit schedules
+        scaled = self._base_tolerance + (Decimal("0.5") * self._base_tolerance * Decimal(line_count - 1))
+        return z3.RealVal(str(scaled))
 
     def reconcile_cross_footing(
         self,
@@ -39,10 +48,19 @@ class MatrixReconciler:
         confidence_weights: Sequence[Sequence[int]] | None = None,
         locked_cells: set[tuple[int, int]] | None = None,
     ) -> ReconciliationReport:
+        if not matrix or not matrix[0]:
+            raise ValueError("Cannot reconcile an empty matrix")
         rows = len(matrix)
         cols = len(matrix[0])
+        if any(len(row) != cols for row in matrix):
+            raise ValueError("All rows in matrix must have equal column count")
+        if rows < 2 or cols < 2:
+            raise ValueError("Matrix must contain at least 2 rows and 2 columns for cross-footing")
+
         r_tot = row_total_col if row_total_col >= 0 else cols + row_total_col
         c_tot = col_total_row if col_total_row >= 0 else rows + col_total_row
+        if not (0 <= r_tot < cols) or not (0 <= c_tot < rows):
+            raise ValueError("row_total_col or col_total_row out of bounds")
         locked = locked_cells or set()
 
         if confidence_weights is not None:
@@ -53,20 +71,22 @@ class MatrixReconciler:
         vars_grid: list[list[z3.ArithRef]] = [
             [z3.Real(f"cell_{r}_{c}") for c in range(cols)] for r in range(rows)
         ]
+        row_tol = self._effective_tolerance(cols - 1)
+        col_tol = self._effective_tolerance(rows - 1)
 
         # Hard accounting invariants: horizontal row sums
         for r in range(rows):
             lhs = z3.Sum([vars_grid[r][c] for c in range(cols) if c != r_tot])
             rhs = vars_grid[r][r_tot]
-            opt.add(lhs - rhs <= self.tolerance)
-            opt.add(rhs - lhs <= self.tolerance)
+            opt.add(lhs - rhs <= row_tol)
+            opt.add(rhs - lhs <= row_tol)
 
         # Hard accounting invariants: vertical column sums
         for c in range(cols):
             lhs = z3.Sum([vars_grid[r][c] for r in range(rows) if r != c_tot])
             rhs = vars_grid[c_tot][c]
-            opt.add(lhs - rhs <= self.tolerance)
-            opt.add(rhs - lhs <= self.tolerance)
+            opt.add(lhs - rhs <= col_tol)
+            opt.add(rhs - lhs <= col_tol)
 
         # Observations: hard-pin locked cells, otherwise minimize weighted perturbation
         for r in range(rows):

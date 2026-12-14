@@ -140,3 +140,24 @@ def test_confidence_weights_and_locked_cells_guide_repair():
     assert len(report.anomalies) == 1
     assert (report.anomalies[0].row, report.anomalies[0].col) == (0, 0)
     assert report.anomalies[0].repaired == Decimal("80.00")
+
+
+def test_matrix_validation_and_scaled_rounding_slack():
+    with pytest.raises(ValueError):
+        MatrixReconciler().reconcile_cross_footing([])
+
+    with pytest.raises(ValueError):
+        MatrixReconciler().reconcile_cross_footing([[Decimal("1.00"), Decimal("2.00")]])
+
+    # Simulated million-dollar rounded table with 0.02 cumulative drift across 4 rows
+    rounded_matrix = [
+        [Decimal("10.00"), Decimal("20.00"), Decimal("30.00")],
+        [Decimal("10.00"), Decimal("20.00"), Decimal("30.00")],
+        [Decimal("10.00"), Decimal("20.00"), Decimal("30.00")],
+        [Decimal("10.00"), Decimal("20.00"), Decimal("30.00")],
+        [Decimal("40.02"), Decimal("80.00"), Decimal("120.02")],
+    ]
+    report = MatrixReconciler(tolerance="0.01", scale_with_lines=True).reconcile_cross_footing(
+        rounded_matrix
+    )
+    assert report.is_consistent
