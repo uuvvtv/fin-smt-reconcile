@@ -68,11 +68,13 @@ class MatrixReconciler:
                 raise ValueError("confidence_weights shape must match matrix dimensions")
 
         opt = z3.Optimize()
+        opt.set(priority="lex")
         vars_grid: list[list[z3.ArithRef]] = [
             [z3.Real(f"cell_{r}_{c}") for c in range(cols)] for r in range(rows)
         ]
         row_tol = self._effective_tolerance(cols - 1)
         col_tol = self._effective_tolerance(rows - 1)
+        residuals: list[z3.ArithRef] = []
 
         # Hard accounting invariants: horizontal row sums
         for r in range(rows):
@@ -80,6 +82,9 @@ class MatrixReconciler:
             rhs = vars_grid[r][r_tot]
             opt.add(lhs - rhs <= row_tol)
             opt.add(rhs - lhs <= row_tol)
+            res = z3.Real(f"res_row_{r}")
+            opt.add(res >= lhs - rhs, res >= rhs - lhs, res >= 0)
+            residuals.append(res)
 
         # Hard accounting invariants: vertical column sums
         for c in range(cols):
@@ -87,8 +92,11 @@ class MatrixReconciler:
             rhs = vars_grid[c_tot][c]
             opt.add(lhs - rhs <= col_tol)
             opt.add(rhs - lhs <= col_tol)
+            res = z3.Real(f"res_col_{c}")
+            opt.add(res >= lhs - rhs, res >= rhs - lhs, res >= 0)
+            residuals.append(res)
 
-        # Observations: hard-pin locked cells, otherwise minimize weighted perturbation
+        # Priority 1: keep locked cells exact and minimize weighted count of perturbed cells
         for r in range(rows):
             for c in range(cols):
                 obs = z3.RealVal(str(matrix[r][c]))
@@ -97,6 +105,10 @@ class MatrixReconciler:
                 else:
                     weight = int(confidence_weights[r][c]) if confidence_weights is not None else 1
                     opt.add_soft(vars_grid[r][c] == obs, weight=max(1, weight))
+
+        # Priority 2: among equal-sparsity repairs, drive equation residuals to zero
+        # instead of landing on the tolerance boundary (e.g. 80.01 instead of 80.00).
+        opt.minimize(z3.Sum(residuals))
 
         if opt.check() != z3.sat:
             raise ValueError("Accounting invariants are structurally unsatisfiable")
