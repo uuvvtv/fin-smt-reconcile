@@ -60,7 +60,10 @@ impl SpatialTableIndex {
 
     /// Query all text spans intersecting a normalized bounding region across pages
     pub fn query_region(&self, min_x: f64, min_y: f64, max_x: f64, max_y: f64) -> Vec<TextSpan> {
-        let envelope = AABB::from_corners([min_x, min_y], [max_x, max_y]);
+        let envelope = AABB::from_corners(
+            [min_x.min(max_x), min_y.min(max_y)],
+            [min_x.max(max_x), min_y.max(max_y)],
+        );
         self.tree
             .locate_in_envelope_intersecting(&envelope)
             .map(|node| self.spans[node.data].clone())
@@ -87,20 +90,26 @@ impl SpatialTableIndex {
 
         items.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
 
-        // 2. Discover canonical column anchors via 1D clustering on X centers
+        // 2. Discover canonical column anchors via exact-centroid 1D clustering on X centers
         let mut xs: Vec<f64> = items.iter().map(|i| i.1).collect();
         xs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
 
-        let mut col_anchors: Vec<f64> = Vec::new();
+        let mut anchor_stats: Vec<(f64, usize)> = Vec::new();
         for x in xs {
-            if let Some(last) = col_anchors.last_mut() {
-                if (x - *last).abs() <= x_col_tol {
-                    *last = (*last + x) * 0.5;
+            if let Some((sum, count)) = anchor_stats.last_mut() {
+                let centroid = *sum / (*count as f64);
+                if (x - centroid).abs() <= x_col_tol {
+                    *sum += x;
+                    *count += 1;
                     continue;
                 }
             }
-            col_anchors.push(x);
+            anchor_stats.push((x, 1));
         }
+        let col_anchors: Vec<f64> = anchor_stats
+            .into_iter()
+            .map(|(sum, count)| sum / (count as f64))
+            .collect();
 
         // 3. Group into horizontal row bands
         let mut rows: Vec<Vec<(f64, &str)>> = Vec::new();
@@ -170,5 +179,21 @@ mod tests {
         let idx = SpatialTableIndex::new(spans, 842.0);
         let grid = idx.reconstruct_grid(4.5, 40.0);
         assert_eq!(grid, vec![vec!["Total Assets".to_string(), "500.00".to_string()]]);
+    }
+
+    #[test]
+    fn test_column_centroid_and_normalized_query_region() {
+        let spans = vec![
+            TextSpan::new(0, 90.0, 10.0, 110.0, 20.0, "10.00".to_string()),
+            TextSpan::new(0, 90.0, 30.0, 110.0, 40.0, "20.00".to_string()),
+            TextSpan::new(0, 90.0, 50.0, 110.0, 60.0, "30.00".to_string()),
+            TextSpan::new(0, 108.0, 70.0, 124.0, 80.0, "40.00".to_string()),
+        ];
+        let idx = SpatialTableIndex::new(spans, 842.0);
+        // Inverted corners should still return the intersecting spans
+        assert_eq!(idx.query_region(120.0, 45.0, 85.0, 5.0).len(), 2);
+        let grid = idx.reconstruct_grid(4.5, 18.0);
+        assert_eq!(grid.len(), 4);
+        assert_eq!(grid[3], vec!["40.00".to_string()]);
     }
 }
