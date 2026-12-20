@@ -4,6 +4,7 @@ from typing import Sequence
 
 _CURRENCY_RE = re.compile(r"[$€£¥]")
 _DASH_ONLY_RE = re.compile(r"^[\-\u2013\u2014]+$")
+_FOOTNOTE_MARKER_RE = re.compile(r"[\*\u2020\u2021]+$")
 _CONTINUATION_RE = re.compile(
     r"^\s*\(?\s*(?:continued(?:\s+from\s+previous\s+page)?|cont['\u2019]?d)\s*\)?\s*$",
     re.IGNORECASE,
@@ -27,6 +28,7 @@ def parse_accounting_decimal(raw: str, *, empty_as_zero: bool = True) -> Decimal
     """
     normalized = raw.translate(_INVISIBLE_SPACE_TRANS)
     cleaned = _CURRENCY_RE.sub("", normalized).strip()
+    cleaned = _FOOTNOTE_MARKER_RE.sub("", cleaned).strip()
     cleaned = re.sub(r",\s+", ",", cleaned)
     if not cleaned or _DASH_ONLY_RE.match(cleaned):
         if empty_as_zero:
@@ -37,10 +39,16 @@ def parse_accounting_decimal(raw: str, *, empty_as_zero: bool = True) -> Decimal
     if cleaned.startswith("(") and cleaned.endswith(")"):
         is_negative = True
         cleaned = cleaned[1:-1].strip()
+    elif cleaned.endswith("-") and len(cleaned) > 1:
+        is_negative = True
+        cleaned = cleaned[:-1].strip()
 
     cleaned = cleaned.replace(",", "").strip()
     if is_negative and (cleaned.startswith("-") or cleaned.startswith("+")):
         raise ValueError(f"Ambiguous sign in bracketed accounting value: {raw!r}")
+
+    if cleaned.startswith(("-", "+")):
+        cleaned = cleaned[0] + cleaned[1:].lstrip()
 
     if not cleaned or _DASH_ONLY_RE.match(cleaned):
         if empty_as_zero:
