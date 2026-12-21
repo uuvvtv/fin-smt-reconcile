@@ -187,3 +187,16 @@ def test_balance_sheet_and_cash_flow_statement_identities():
     )
     assert cf["operating"] + cf["investing"] + cf["financing"] == cf["net_change"]
     assert cf["financing"] == Decimal("20.00")
+
+
+def test_reconciliation_report_json_serialization():
+    matrix = [
+        [Decimal("10.00"), Decimal("20.00"), Decimal("30.00")],
+        [Decimal("5.00"), Decimal("5.00"), Decimal("10.00")],
+        [Decimal("15.00"), Decimal("25.00"), Decimal("40.00")],
+    ]
+    report = MatrixReconciler().reconcile_cross_footing(matrix)
+    payload = report.to_dict()
+    assert payload["is_consistent"] is True
+    assert payload["anomaly_count"] == 0
+    assert '"repaired_matrix"' in report.to_json()

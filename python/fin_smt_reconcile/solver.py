@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Sequence
+import json
+from typing import Any, Sequence
 import z3
 
 from fin_smt_reconcile.parser import parse_grid_matrix
@@ -19,6 +20,26 @@ class ReconciliationReport:
     is_consistent: bool
     anomalies: list[CellAnomaly]
     repaired_matrix: list[list[Decimal]]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "is_consistent": self.is_consistent,
+            "anomaly_count": len(self.anomalies),
+            "anomalies": [
+                {
+                    "row": a.row,
+                    "col": a.col,
+                    "observed": str(a.observed),
+                    "repaired": str(a.repaired),
+                    "delta": str(a.repaired - a.observed),
+                }
+                for a in self.anomalies
+            ],
+            "repaired_matrix": [[str(v) for v in row] for row in self.repaired_matrix],
+        }
+
+    def to_json(self, *, indent: int = 2) -> str:
+        return json.dumps(self.to_dict(), indent=indent)
 
 
 class MatrixReconciler:
