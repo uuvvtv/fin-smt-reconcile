@@ -13,6 +13,8 @@ __all__ = [
     "clean_cross_page_grid",
     "parse_accounting_decimal",
     "parse_grid_matrix",
+    "reconcile_balance_sheet",
+    "reconcile_cash_flow",
 ]
 
 
@@ -25,4 +27,8 @@ def __getattr__(name: str):
         from fin_smt_reconcile import solver
 
         return getattr(solver, name)
+    if name in ("reconcile_balance_sheet", "reconcile_cash_flow"):
+        from fin_smt_reconcile import rules
+
+        return getattr(rules, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

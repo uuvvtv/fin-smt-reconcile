@@ -7,6 +7,8 @@ from fin_smt_reconcile import (
     clean_cross_page_grid,
     parse_accounting_decimal,
     parse_grid_matrix,
+    reconcile_balance_sheet,
+    reconcile_cash_flow,
 )
 
 
@@ -166,3 +168,22 @@ def test_matrix_validation_and_scaled_rounding_slack():
         rounded_matrix
     )
     assert report.is_consistent
+
+
+def test_balance_sheet_and_cash_flow_statement_identities():
+    bs = reconcile_balance_sheet(
+        assets=Decimal("500.00"),
+        liabilities=Decimal("320.00"),
+        equity=Decimal("180.00"),
+    )
+    assert bs["assets"] == bs["liabilities"] + bs["equity"]
+
+    cf = reconcile_cash_flow(
+        operating=Decimal("140.00"),
+        investing=Decimal("-60.00"),
+        financing=Decimal("28.00"),  # drifted from 20.00
+        net_change=Decimal("100.00"),
+        weights=(5, 5, 1, 5),
+    )
+    assert cf["operating"] + cf["investing"] + cf["financing"] == cf["net_change"]
+    assert cf["financing"] == Decimal("20.00")
