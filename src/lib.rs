@@ -44,11 +44,18 @@ impl SpatialTableIndex {
         let nodes: Vec<SpatialNode> = spans
             .iter()
             .enumerate()
+            .filter(|(_, s)| {
+                !s.text.trim().is_empty()
+                    && s.x0.is_finite()
+                    && s.y0.is_finite()
+                    && s.x1.is_finite()
+                    && s.y1.is_finite()
+            })
             .map(|(idx, s)| {
                 let offset_y = (s.page as f64) * page_stride;
                 let rect = Rectangle::from_corners(
-                    [s.x0, s.y0 + offset_y],
-                    [s.x1, s.y1 + offset_y],
+                    [s.x0.min(s.x1), s.y0.min(s.y1) + offset_y],
+                    [s.x0.max(s.x1), s.y0.max(s.y1) + offset_y],
                 );
                 GeomWithData::new(rect, idx)
             })
@@ -77,16 +84,27 @@ impl SpatialTableIndex {
             return Vec::new();
         }
 
-        // 1. Project spans onto continuous virtual Y-axis
+        // 1. Project non-empty, finite spans onto continuous virtual Y-axis
         let mut items: Vec<(f64, f64, &str)> = self
             .spans
             .iter()
+            .filter(|s| {
+                !s.text.trim().is_empty()
+                    && s.x0.is_finite()
+                    && s.y0.is_finite()
+                    && s.x1.is_finite()
+                    && s.y1.is_finite()
+            })
             .map(|s| {
                 let vy = (s.page as f64) * self.page_stride + (s.y0 + s.y1) * 0.5;
                 let vx = (s.x0 + s.x1) * 0.5;
-                (vy, vx, s.text.as_str())
+                (vy, vx, s.text.trim())
             })
             .collect();
+
+        if items.is_empty() {
+            return Vec::new();
+        }
 
         items.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
 
@@ -111,18 +129,25 @@ impl SpatialTableIndex {
             .map(|(sum, count)| sum / (count as f64))
             .collect();
 
-        // 3. Group into horizontal row bands
+        // 3. Group into horizontal row bands around running band Y-centroid
         let mut rows: Vec<Vec<(f64, &str)>> = Vec::new();
-        let mut current_y = items[0].0;
+        let mut row_y_sum = items[0].0;
         let mut current_row: Vec<(f64, &str)> = Vec::new();
 
         for (vy, vx, text) in items {
+            if current_row.is_empty() {
+                row_y_sum = vy;
+                current_row.push((vx, text));
+                continue;
+            }
+            let current_y = row_y_sum / (current_row.len() as f64);
             if (vy - current_y).abs() <= y_tol {
+                row_y_sum += vy;
                 current_row.push((vx, text));
             } else {
                 rows.push(current_row);
                 current_row = vec![(vx, text)];
-                current_y = vy;
+                row_y_sum = vy;
             }
         }
         if !current_row.is_empty() {
@@ -195,5 +220,27 @@ mod tests {
         let grid = idx.reconstruct_grid(4.5, 18.0);
         assert_eq!(grid.len(), 4);
         assert_eq!(grid[3], vec!["40.00".to_string()]);
+    }
+
+    #[test]
+    fn test_row_band_centroid_and_empty_span_filtering() {
+        let spans = vec![
+            TextSpan::new(0, 40.0, 100.0, 80.0, 110.0, "  ".to_string()),
+            TextSpan::new(0, 40.0, 100.0, 90.0, 112.0, "Cash".to_string()),
+            TextSpan::new(0, 150.0, 103.5, 200.0, 115.5, "10.00".to_string()),
+            TextSpan::new(0, 260.0, 104.0, 310.0, 116.0, "20.00".to_string()),
+            TextSpan::new(0, 370.0, 106.0, 420.0, 118.0, "30.00".to_string()),
+        ];
+        let idx = SpatialTableIndex::new(spans, 842.0);
+        let grid = idx.reconstruct_grid(4.0, 20.0);
+        assert_eq!(
+            grid,
+            vec![vec![
+                "Cash".to_string(),
+                "10.00".to_string(),
+                "20.00".to_string(),
+                "30.00".to_string(),
+            ]]
+        );
     }
 }
