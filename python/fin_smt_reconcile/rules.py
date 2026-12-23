@@ -13,6 +13,7 @@ def _solve_linear_identity(
     tolerance: str = "0.01",
 ) -> dict[str, Decimal]:
     opt = z3.Optimize()
+    opt.set(priority="lex")
     tol = z3.RealVal(tolerance)
     lhs_vars = [z3.Real(name) for name, _, _ in terms]
     rhs_var = z3.Real(rhs_term[0])
@@ -21,10 +22,17 @@ def _solve_linear_identity(
     opt.add(lhs_sum - rhs_var <= tol)
     opt.add(rhs_var - lhs_sum <= tol)
 
+    residual = z3.Real("identity_residual")
+    opt.add(residual >= lhs_sum - rhs_var, residual >= rhs_var - lhs_sum, residual >= 0)
+
     for var, observed, weight in list(zip(lhs_vars, [v for _, v, _ in terms], [w for _, _, w in terms])) + [
         (rhs_var, rhs_term[1], rhs_term[2])
     ]:
         opt.add_soft(var == z3.RealVal(str(observed)), weight=max(1, weight))
+
+    # Drive identity residual to zero among equal-sparsity repairs instead of
+    # landing on the tolerance boundary (e.g. 20.01 instead of 20.00).
+    opt.minimize(residual)
 
     if opt.check() != z3.sat:
         raise ValueError("Accounting identity constraints are unsatisfiable")
