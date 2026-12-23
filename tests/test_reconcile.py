@@ -62,11 +62,15 @@ def test_accounting_bracketed_negatives_and_commas():
     assert parse_accounting_decimal("- 120.50") == Decimal("-120.50")
     assert parse_accounting_decimal("1,234.50-") == Decimal("-1234.50")
     assert parse_accounting_decimal("$950.00*") == Decimal("950.00")
+    assert parse_accounting_decimal("USD 1,250.00 [1]") == Decimal("1250.00")
+    assert parse_accounting_decimal("HK$ (300.50)") == Decimal("-300.50")
 
     with pytest.raises(ValueError):
         parse_accounting_decimal("(-50.00)")
     with pytest.raises(ValueError):
         parse_accounting_decimal("-50.00-")
+    with pytest.raises(ValueError):
+        parse_accounting_decimal("(100.00)-")
 
     grid = [
         ["Gross Revenue", "1,200.00", "300.00", "1,500.00"],

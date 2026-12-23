@@ -2,9 +2,12 @@ from decimal import Decimal, InvalidOperation
 import re
 from typing import Sequence
 
-_CURRENCY_RE = re.compile(r"[$€£¥]")
+_CURRENCY_RE = re.compile(
+    r"(?:US|HK|NT|CN|SG)?[$€£¥]|\b(?:USD|EUR|GBP|JPY|CNY|RMB|HKD|AUD|CAD|CHF)\b",
+    re.IGNORECASE,
+)
 _DASH_ONLY_RE = re.compile(r"^[\-\u2013\u2014]+$")
-_FOOTNOTE_MARKER_RE = re.compile(r"[\*\u2020\u2021]+$")
+_FOOTNOTE_MARKER_RE = re.compile(r"(?:\s*\[\d+\]|[\*\u2020\u2021]+)$")
 _CONTINUATION_RE = re.compile(
     r"^\s*\(?\s*(?:continued(?:\s+from\s+previous\s+page)?|cont['\u2019]?d)\s*\)?\s*$",
     re.IGNORECASE,
@@ -44,7 +47,9 @@ def parse_accounting_decimal(raw: str, *, empty_as_zero: bool = True) -> Decimal
         cleaned = cleaned[:-1].strip()
 
     cleaned = cleaned.replace(",", "").strip()
-    if is_negative and (cleaned.startswith("-") or cleaned.startswith("+")):
+    if is_negative and (
+        cleaned.startswith(("-", "+")) or cleaned.startswith("(") or cleaned.endswith(")")
+    ):
         raise ValueError(f"Ambiguous sign in bracketed accounting value: {raw!r}")
 
     if cleaned.startswith(("-", "+")):
