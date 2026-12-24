@@ -15,6 +15,24 @@ class CellAnomaly:
     repaired: Decimal
 
 
+class UnsatConflictError(ValueError):
+    """Raised when hard invariants and locked observations are mutually inconsistent."""
+
+    def __init__(self, message: str, unsat_core: list[str]) -> None:
+        super().__init__(message)
+        self.unsat_core = unsat_core
+
+
+def _target_quantum(matrix: Sequence[Sequence[Decimal]]) -> tuple[Decimal, int]:
+    max_places = 2
+    for row in matrix:
+        for val in row:
+            exp = val.as_tuple().exponent
+            if isinstance(exp, int) and -exp > max_places:
+                max_places = -exp
+    return Decimal(1).scaleb(-max_places), max_places
+
+
 @dataclass
 class ReconciliationReport:
     is_consistent: bool
@@ -50,6 +68,8 @@ class MatrixReconciler:
 
     def __init__(self, tolerance: str = "0.01", *, scale_with_lines: bool = False) -> None:
         self._base_tolerance = Decimal(tolerance)
+        if self._base_tolerance < 0:
+            raise ValueError(f"tolerance must be non-negative, got {tolerance!r}")
         self.tolerance = z3.RealVal(tolerance)
         self.scale_with_lines = scale_with_lines
 
@@ -83,6 +103,9 @@ class MatrixReconciler:
         if not (0 <= r_tot < cols) or not (0 <= c_tot < rows):
             raise ValueError("row_total_col or col_total_row out of bounds")
         locked = locked_cells or set()
+        for r_idx, c_idx in locked:
+            if not (0 <= r_idx < rows and 0 <= c_idx < cols):
+                raise ValueError(f"locked cell {(r_idx, c_idx)} out of bounds")
 
         if confidence_weights is not None:
             if len(confidence_weights) != rows or any(len(r) != cols for r in confidence_weights):
@@ -132,18 +155,29 @@ class MatrixReconciler:
         opt.minimize(z3.Sum(residuals))
 
         if opt.check() != z3.sat:
-            raise ValueError("Accounting invariants are structurally unsatisfiable")
+            core = self.diagnose_unsat_conflicts(
+                matrix,
+                row_total_col=row_total_col,
+                col_total_row=col_total_row,
+                locked_cells=locked,
+            )
+            raise UnsatConflictError(
+                f"Accounting invariants are structurally unsatisfiable; unsat_core={core}",
+                unsat_core=core,
+            )
 
         model = opt.model()
+        quantum, max_places = _target_quantum(matrix)
+        decimal_digits = max(6, max_places + 4)
         anomalies: list[CellAnomaly] = []
         repaired: list[list[Decimal]] = []
 
         for r in range(rows):
             out_row: list[Decimal] = []
             for c in range(cols):
-                val_str = model[vars_grid[r][c]].as_decimal(6).rstrip("?")
-                rep_dec = Decimal(val_str).quantize(Decimal("0.01"))
-                obs_dec = matrix[r][c].quantize(Decimal("0.01"))
+                val_str = model[vars_grid[r][c]].as_decimal(decimal_digits).rstrip("?")
+                rep_dec = Decimal(val_str).quantize(quantum)
+                obs_dec = matrix[r][c].quantize(quantum)
                 if rep_dec != obs_dec:
                     anomalies.append(
                         CellAnomaly(row=r, col=c, observed=obs_dec, repaired=rep_dec)
@@ -156,6 +190,50 @@ class MatrixReconciler:
             anomalies=anomalies,
             repaired_matrix=repaired,
         )
+
+    def diagnose_unsat_conflicts(
+        self,
+        matrix: list[list[Decimal]],
+        row_total_col: int = -1,
+        col_total_row: int = -1,
+        *,
+        locked_cells: set[tuple[int, int]] | None = None,
+    ) -> list[str]:
+        """Extract a minimal unsatisfiable core of row/col/locked constraint labels."""
+        rows = len(matrix)
+        cols = len(matrix[0])
+        r_tot = row_total_col if row_total_col >= 0 else cols + row_total_col
+        c_tot = col_total_row if col_total_row >= 0 else rows + col_total_row
+        locked = locked_cells or set()
+
+        solver = z3.Solver()
+        vars_grid = [[z3.Real(f"diag_{r}_{c}") for c in range(cols)] for r in range(rows)]
+        row_tol = self._effective_tolerance(cols - 1)
+        col_tol = self._effective_tolerance(rows - 1)
+
+        for r in range(rows):
+            lhs = z3.Sum([vars_grid[r][c] for c in range(cols) if c != r_tot])
+            rhs = vars_grid[r][r_tot]
+            solver.assert_and_track(
+                z3.And(lhs - rhs <= row_tol, rhs - lhs <= row_tol),
+                f"row_sum:{r}",
+            )
+
+        for c in range(cols):
+            lhs = z3.Sum([vars_grid[r][c] for r in range(rows) if r != c_tot])
+            rhs = vars_grid[c_tot][c]
+            solver.assert_and_track(
+                z3.And(lhs - rhs <= col_tol, rhs - lhs <= col_tol),
+                f"col_sum:{c}",
+            )
+
+        for r, c in sorted(locked):
+            obs = z3.RealVal(str(matrix[r][c]))
+            solver.assert_and_track(vars_grid[r][c] == obs, f"locked:{r},{c}")
+
+        if solver.check() != z3.unsat:
+            return []
+        return sorted(str(c) for c in solver.unsat_core())
 
     def reconcile_raw_grid(
         self,

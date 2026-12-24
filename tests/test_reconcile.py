@@ -4,6 +4,7 @@ from fin_smt_reconcile import (
     MatrixReconciler,
     SpatialTableIndex,
     TextSpan,
+    UnsatConflictError,
     clean_cross_page_grid,
     parse_accounting_decimal,
     parse_grid_matrix,
@@ -204,3 +205,27 @@ def test_reconciliation_report_json_serialization():
     assert payload["is_consistent"] is True
     assert payload["anomaly_count"] == 0
     assert '"repaired_matrix"' in report.to_json()
+
+
+def test_subcent_precision_preserved_and_unsat_core_diagnosis():
+    eps_matrix = [
+        [Decimal("1.234"), Decimal("2.345"), Decimal("3.579")],
+        [Decimal("0.500"), Decimal("0.250"), Decimal("0.750")],
+        [Decimal("1.734"), Decimal("2.595"), Decimal("4.329")],
+    ]
+    report = MatrixReconciler(tolerance="0.0001").reconcile_cross_footing(eps_matrix)
+    assert report.is_consistent
+    assert report.repaired_matrix[0][0] == Decimal("1.234")
+
+    # Lock an inconsistent row so SMT must return minimal unsat core
+    bad_matrix = [
+        [Decimal("10.00"), Decimal("20.00"), Decimal("99.00")],
+        [Decimal("5.00"), Decimal("5.00"), Decimal("10.00")],
+        [Decimal("15.00"), Decimal("25.00"), Decimal("109.00")],
+    ]
+    with pytest.raises(UnsatConflictError) as exc_info:
+        MatrixReconciler().reconcile_cross_footing(
+            bad_matrix,
+            locked_cells={(0, 0), (0, 1), (0, 2)},
+        )
+    assert "row_sum:0" in exc_info.value.unsat_core

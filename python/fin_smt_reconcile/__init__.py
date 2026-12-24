@@ -10,6 +10,7 @@ __all__ = [
     "CellAnomaly",
     "MatrixReconciler",
     "ReconciliationReport",
+    "UnsatConflictError",
     "clean_cross_page_grid",
     "parse_accounting_decimal",
     "parse_grid_matrix",
@@ -23,7 +24,7 @@ def __getattr__(name: str):
         from fin_smt_reconcile import _core
 
         return getattr(_core, name)
-    if name in ("CellAnomaly", "MatrixReconciler", "ReconciliationReport"):
+    if name in ("CellAnomaly", "MatrixReconciler", "ReconciliationReport", "UnsatConflictError"):
         from fin_smt_reconcile import solver
 
         return getattr(solver, name)
