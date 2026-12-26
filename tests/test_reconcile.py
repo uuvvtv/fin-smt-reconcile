@@ -229,3 +229,17 @@ def test_subcent_precision_preserved_and_unsat_core_diagnosis():
             locked_cells={(0, 0), (0, 1), (0, 2)},
         )
     assert "row_sum:0" in exc_info.value.unsat_core
+
+
+def test_cli_end_to_end_json_schedule(tmp_path, capsys):
+    from fin_smt_reconcile.cli import main
+
+    schedule_file = tmp_path / "schedule.json"
+    schedule_file.write_text(
+        '[["Line Item","FY24","FY25","Total"],["Cash","100.00","50.00","150.00"],["Total","100.00","50.00","150.00"]]',
+        encoding="utf-8",
+    )
+    rc = main([str(schedule_file), "--clean-pages", "--strict"])
+    assert rc == 0
+    captured = capsys.readouterr()
+    assert '"is_consistent": true' in captured.out

@@ -16,6 +16,9 @@ dev = [
     "pytest>=8.0",
 ]
 
+[project.scripts]
+fin-smt = "fin_smt_reconcile.cli:main"
+
 [tool.maturin]
 python-source = "python"
 module-name = "fin_smt_reconcile._core"
