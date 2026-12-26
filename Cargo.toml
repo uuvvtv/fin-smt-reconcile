@@ -2,6 +2,10 @@
 name = "fin-smt-reconcile"
 version = "0.1.0"
 edition = "2021"
+description = "Cross-page financial table topology reconstruction backed by rstar R-Tree"
+authors = ["uuvvtv"]
+license = "Apache-2.0"
+repository = "https://github.com/uuvvtv/fin-smt-reconcile"
 
 [lib]
 name = "_core"

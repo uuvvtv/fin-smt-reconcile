@@ -6,10 +6,19 @@ build-backend = "maturin"
 name = "fin-smt-reconcile"
 version = "0.1.0"
 description = "Cross-page financial table topology reconstruction and Z3 SMT reconciliation engine"
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [
+    { name = "uuvvtv" }
+]
 requires-python = ">=3.10"
 dependencies = [
     "z3-solver>=4.13.0",
 ]
+
+[project.urls]
+Repository = "https://github.com/uuvvtv/fin-smt-reconcile"
+Issues = "https://github.com/uuvvtv/fin-smt-reconcile/issues"
 
 [project.optional-dependencies]
 dev = [
